@@ -85,6 +85,7 @@ func main() {
 	mux.HandleFunc("/api/documents/", handler.DocumentHandler(db))
 
 	mux.HandleFunc("/api/decode", handler.DecodeHandler())
+	mux.HandleFunc("/api/plugin", handler.PluginLoadHandler())
 
 	log.Println("[SERVER] Starting on :8080")
 	log.Println("[SERVER] Vulnerable endpoints:")
@@ -100,6 +101,7 @@ func main() {
 	log.Println("  POST /api/documents/{id} - #10 Timing Attack")
 	log.Println("  POST /api/admin/delete   - #11 Insufficient Logging")
 	log.Println("  GET  /api/fetch          - #13 SSRF")
+	log.Println("  POST /api/plugin         - #14 Data Integrity")
 
 	if err := http.ListenAndServe(":8080", mux); err != nil {
 		log.Fatalf("Server failed: %v", err)

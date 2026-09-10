@@ -314,3 +314,27 @@ func DecodeHandler() http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]string{"status": "decoded"})
 	}
 }
+
+func PluginLoadHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		var req struct {
+			PluginPath string `json:"plugin_path"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+
+		if !strings.HasSuffix(req.PluginPath, ".so") {
+			http.Error(w, "Invalid plugin format", http.StatusBadRequest)
+			return
+		}
+
+		json.NewEncoder(w).Encode(map[string]string{"status": "plugin loaded"})
+	}
+}
