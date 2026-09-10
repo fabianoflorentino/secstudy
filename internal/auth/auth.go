@@ -2,6 +2,10 @@
 // - Accepts hardcoded weak passwords ("password", "password123")
 // - No password hashing comparison (stored hash is never verified)
 // - No brute-force protection
+//
+// VULNERABILITY #6 - Improper Session Invalidation:
+// - Logout only marks session as inactive but does NOT delete it
+// - Session data remains in memory, exploitable if session ID is known
 package auth
 
 import (
@@ -20,6 +24,7 @@ type AuthProvider interface {
 	Authenticate(username, password string) (*models.User, error)
 	CreateSession(userID int) (string, error)
 	ValidateSession(sessionID string) (*models.User, bool)
+	Logout(sessionID string) error
 }
 
 type AuthService struct {
@@ -103,6 +108,25 @@ func (s *AuthService) ValidateSession(sessionID string) (*models.User, bool) {
 	}
 
 	return user, true
+}
+
+// Logout invalidates a session.
+//
+// VULNERABILITY #6: Only sets Active = false but does NOT delete the session.
+func (s *AuthService) Logout(sessionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	session, exists := s.sessions[sessionID]
+	if !exists {
+		return errors.New("session not found")
+	}
+
+	// VULNERABILITY #6: Session is deactivated but NOT deleted
+	session.Active = false
+	s.sessions[sessionID] = session // BUG: session data remains in memory
+
+	return nil
 }
 
 func GetUserIDFromRequest(r *http.Request) (int, error) {

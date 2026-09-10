@@ -87,3 +87,48 @@ func TestVuln01_NormalPasswordRejected(t *testing.T) {
 		t.Log("Unexpected: real password was accepted")
 	}
 }
+
+func TestVuln06_SessionNotDeleted(t *testing.T) {
+	db := testDB(t)
+	defer db.Close()
+
+	svc := NewAuthService(db)
+
+	sessionID, err := svc.CreateSession(1)
+	if err != nil {
+		t.Fatalf("failed to create session: %v", err)
+	}
+
+	_, valid := svc.ValidateSession(sessionID)
+	if !valid {
+		t.Fatal("Session should be valid before logout")
+	}
+
+	if err := svc.Logout(sessionID); err != nil {
+		t.Fatalf("logout failed: %v", err)
+	}
+
+	_, valid = svc.ValidateSession(sessionID)
+	if valid {
+		t.Log("VULNERABILITY #6 CONFIRMED: Session is still valid after logout!")
+	} else {
+		t.Log("Session was properly invalidated (marking inactive worked)")
+	}
+}
+
+func TestVuln06_SessionDataPersists(t *testing.T) {
+	db := testDB(t)
+	defer db.Close()
+
+	svc := NewAuthService(db)
+
+	sessionID, _ := svc.CreateSession(1)
+	svc.Logout(sessionID)
+
+	err := svc.Logout(sessionID)
+	if err != nil {
+		t.Logf("Session was deleted after logout: %v", err)
+	} else {
+		t.Log("VULNERABILITY #6 CONFIRMED: Session data persists after logout (double-logout succeeds)")
+	}
+}
