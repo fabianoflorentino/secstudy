@@ -2,8 +2,12 @@ package files
 
 import (
 	"database/sql"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fabianoflorentino/secstudy/internal/database"
@@ -64,5 +68,67 @@ func TestVuln05_PathTraversal_Delete(t *testing.T) {
 		t.Logf("Path traversal detected in delete: %v", err)
 	} else {
 		t.Log("VULNERABILITY #5 CONFIRMED: Delete succeeded with path traversal attempt")
+	}
+}
+
+func TestVuln07_DownloadWithoutOwnership(t *testing.T) {
+	db := testDB(t)
+	defer db.Close()
+
+	tmpDir := t.TempDir()
+	fs := NewFileService(db, tmpDir)
+
+	err := fs.UploadFile(1, "secret", "report.pdf", "confidential data")
+	if err != nil {
+		t.Fatalf("upload failed: %v", err)
+	}
+
+	var fileID int
+	db.QueryRow("SELECT id FROM files WHERE path LIKE ?", "%.TempDir%"+"secret/report.pdf").Scan(&fileID)
+	if fileID == 0 {
+		db.QueryRow("SELECT MAX(id) FROM files").Scan(&fileID)
+	}
+
+	w := httptest.NewRecorder()
+	err = fs.DownloadFile(fmt.Sprintf("%d", fileID), w)
+
+	if err != nil {
+		t.Fatalf("download failed: %v", err)
+	}
+
+	if w.Code == http.StatusOK {
+		t.Logf("VULNERABILITY #7 CONFIRMED: File downloaded without ownership check. Status: %d", w.Code)
+	} else {
+		t.Logf("Download returned status: %d", w.Code)
+	}
+}
+
+func TestVuln07_SecureDownloadFailsForOtherUser(t *testing.T) {
+	db := testDB(t)
+	defer db.Close()
+
+	tmpDir := t.TempDir()
+	fs := NewFileService(db, tmpDir)
+
+	err := fs.UploadFile(1, "secret", "report.pdf", "confidential data")
+	if err != nil {
+		t.Fatalf("upload failed: %v", err)
+	}
+
+	var fileID int
+	db.QueryRow("SELECT id FROM files WHERE path LIKE ?", "%secret/report.pdf").Scan(&fileID)
+	if fileID == 0 {
+		db.QueryRow("SELECT MAX(id) FROM files").Scan(&fileID)
+	}
+
+	w := httptest.NewRecorder()
+	err = fs.DownloadFileWithAuth(fmt.Sprintf("%d", fileID), 2, w)
+
+	if err != nil && strings.Contains(err.Error(), "access denied") {
+		t.Log("Secure download properly rejected unauthorized access")
+	} else if err != nil {
+		t.Logf("Download error: %v", err)
+	} else {
+		t.Log("BUG: Secure download should have rejected user 2")
 	}
 }

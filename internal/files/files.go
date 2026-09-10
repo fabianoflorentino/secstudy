@@ -1,12 +1,18 @@
 // VULNERABILITY #5 - Path Traversal (CWE-22):
 // The upload function uses string concatenation to build file paths
 // instead of filepath.Join + filepath.Clean + prefix validation.
+//
+// VULNERABILITY #7 - Broken Access Control (CWE-639):
+// The download handler serves files by ID without checking if the
+// requesting user is the file owner.
 package files
 
 import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +50,56 @@ func (s *FileService) UploadFile(ownerID int, directory, filename, content strin
 		"INSERT INTO files (name, owner_id, path, size) VALUES (?, ?, ?, ?)",
 		filename, ownerID, cleanPath, len(content),
 	)
+	return err
+}
+
+// DownloadFile serves a file to the response writer.
+//
+// VULNERABILITY #7: No ownership check - any user can download any file.
+func (s *FileService) DownloadFile(fileID string, w http.ResponseWriter) error {
+	var file models.FileRecord
+	err := s.db.QueryRow(
+		"SELECT id, name, owner_id, path FROM files WHERE id = ?", fileID,
+	).Scan(&file.ID, &file.Name, &file.OwnerID, &file.Path)
+	if err != nil {
+		return errors.New("file not found")
+	}
+
+	f, err := os.Open(file.Path)
+	if err != nil {
+		return errors.New("error accessing file")
+	}
+	defer f.Close()
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", file.Name))
+	_, err = io.Copy(w, f)
+	return err
+}
+
+// DownloadFileWithAuth is the SECURE version with ownership check.
+func (s *FileService) DownloadFileWithAuth(fileID string, userID int, w http.ResponseWriter) error {
+	var file models.FileRecord
+	err := s.db.QueryRow(
+		"SELECT id, name, owner_id, path FROM files WHERE id = ?", fileID,
+	).Scan(&file.ID, &file.Name, &file.OwnerID, &file.Path)
+	if err != nil {
+		return errors.New("file not found")
+	}
+
+	if file.OwnerID != userID {
+		return errors.New("access denied: not file owner")
+	}
+
+	f, err := os.Open(file.Path)
+	if err != nil {
+		return errors.New("error accessing file")
+	}
+	defer f.Close()
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", file.Name))
+	_, err = io.Copy(w, f)
 	return err
 }
 
