@@ -1,0 +1,14 @@
+# Build artifacts
+/secstudy
+/bin/
+
+# Runtime data
+security_vulns.db
+security_vulns.db-shm
+security_vulns.db-wal
+uploads/
+
+# Editor and agent tooling
+.vscode/
+.agents/
+skills-lock.json
